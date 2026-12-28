@@ -20,7 +20,6 @@
 
 <div class="page">
 
-  <!-- LEFT BRAND SECTION -->
   <section class="brand-panel">
 
     <div class="brand-logo">
@@ -88,7 +87,6 @@
 
   </section>
 
-  <!-- RIGHT LOGIN SECTION -->
   <main class="auth-panel">
     <div class="auth-container">
 
@@ -138,6 +136,7 @@
               <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
             </svg>
             <input id="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+
             <button class="password-toggle" type="button" id="togglePassword" aria-label="Show password">
               <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
@@ -161,11 +160,10 @@
 
       </form>
 
-      <div class="divider">NEW TO RENTBOOK?</div>
+      <div class="divider">OWNER ACCOUNT</div>
 
       <p class="signup-prompt">
-        Don't have an account?
-        <a href="register.html">Create an account</a>
+        Sign in using your registered RentBook owner account.
       </p>
 
       <div class="security-note">
@@ -173,7 +171,7 @@
           <rect x="4" y="10" width="16" height="11" rx="2"/>
           <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
         </svg>
-        Your local account information stays in this browser.
+        Your account is protected by secure cloud authentication.
       </div>
 
     </div>
@@ -181,131 +179,100 @@
 
 </div>
 
-<script>
-const ACCOUNT_KEY = "rentbook_account";
-const SESSION_KEY = "rentbook_session";
+<!-- Supabase library -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+<!-- RentBook Supabase connection -->
+<script src="assets/supabase.js"></script>
+
+<script>
 const form = document.getElementById("loginForm");
 const message = document.getElementById("message");
 const submitBtn = document.getElementById("submitBtn");
 const emailInput = document.getElementById("email");
 const passwordInput = document.getElementById("password");
+const rememberCheckbox = document.getElementById("remember");
 
-// Show or hide password.
+// Password visibility
 document.getElementById("togglePassword").addEventListener("click", function() {
   const isHidden = passwordInput.type === "password";
+
   passwordInput.type = isHidden ? "text" : "password";
-  this.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+
+  this.setAttribute(
+    "aria-label",
+    isHidden ? "Hide password" : "Show password"
+  );
 
   document.getElementById("eyeIcon").innerHTML = isHidden
-    ? '<path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7c1.4 0 2.6-.3 3.7-.8"/>'
+    ? '<path d="m3 3 18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>'
     : '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>';
 });
 
+// Messages
 function showMessage(text, type) {
   message.textContent = text;
   message.className = "form-message " + type;
 }
 
-function toHex(buffer) {
-  return Array.from(new Uint8Array(buffer))
-    .map(byte => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function hashPassword(password, saltHex) {
-  const salt = Uint8Array.from(
-    saltHex.match(/.{2}/g),
-    byte => parseInt(byte, 16)
-  );
-
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"]
-  );
-
-  const hash = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: salt,
-      iterations: 310000,
-      hash: "SHA-256"
-    },
-    keyMaterial,
-    256
-  );
-
-  return toHex(hash);
-}
-
-// Restore remembered email.
+// Restore remembered email
 const rememberedEmail = localStorage.getItem("rentbook_remembered_email");
+
 if (rememberedEmail) {
   emailInput.value = rememberedEmail;
-  document.getElementById("remember").checked = true;
+  rememberCheckbox.checked = true;
 }
 
+// Supabase login
 form.addEventListener("submit", async function(event) {
   event.preventDefault();
 
   const email = emailInput.value.trim().toLowerCase();
   const password = passwordInput.value;
 
-  const savedAccount = localStorage.getItem(ACCOUNT_KEY);
-
-  if (!savedAccount) {
-    showMessage("No account was found. Please create your RentBook account first.", "error");
-    return;
-  }
-
   submitBtn.disabled = true;
   submitBtn.textContent = "Verifying account...";
 
   try {
-    if (!crypto.subtle) {
-      throw new Error("Secure password verification is unavailable. Open RentBook through localhost or HTTPS.");
+    if (!window.supabase || !window.supabase.createClient || !supabaseClient) {
+      throw new Error("Supabase connection is unavailable. Please check your configuration.");
     }
 
-    const account = JSON.parse(savedAccount);
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email: email,
+      password: password
+    });
 
-    if (email !== account.email) {
-      showMessage("The email or password you entered is incorrect.", "error");
-      return;
+    if (error) throw error;
+
+    if (!data.user) {
+      throw new Error("Unable to verify your account.");
     }
 
-    const enteredHash = await hashPassword(password, account.salt);
-
-    if (enteredHash !== account.passwordHash) {
-      showMessage("The email or password you entered is incorrect.", "error");
-      return;
-    }
-
-    if (document.getElementById("remember").checked) {
+    // Remember email only, never password
+    if (rememberCheckbox.checked) {
       localStorage.setItem("rentbook_remembered_email", email);
     } else {
       localStorage.removeItem("rentbook_remembered_email");
     }
 
-    localStorage.setItem(SESSION_KEY, JSON.stringify({
-      email: account.email,
-      name: account.name,
-      loggedInAt: new Date().toISOString()
-    }));
-
     showMessage("Login successful. Opening your dashboard...", "success");
 
-    setTimeout(() => {
+    setTimeout(function() {
       window.location.replace("index.html");
     }, 700);
 
   } catch (error) {
-    showMessage(error.message || "Unable to sign in. Please try again.", "error");
+    showMessage(
+      error.message || "Unable to sign in. Please try again.",
+      "error"
+    );
+
   } finally {
     submitBtn.disabled = false;
-    submitBtn.innerHTML = 'Sign in to RentBook <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+
+    submitBtn.innerHTML =
+      'Sign in to RentBook <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   }
 });
 </script>
